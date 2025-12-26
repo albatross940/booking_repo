@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hotel Paradise Resort - Admin Dashboard</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f5f5f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .admin-container {
+            width: 90%;
+            max-width: 1200px;
+            margin: 20px;
+            background-color: #fff;
+            border: 2px solid #00aaff;
+            border-radius: 0;
+            overflow: hidden;
+        }
+        .header {
+            height: 200px;
+            background: url('<?php include 'config.php'; echo htmlspecialchars($header_image_url); ?>') no-repeat center;
+            background-size: cover;
+            position: relative;
+        }
+        .header h2 {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #fff;
+            font-size: 36px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+            margin: 0;
+        }
+        .table-section {
+            padding: 20px;
+            overflow-x: auto;
+        }
+        .image-form {
+            padding: 20px;
+            border-bottom: 1px solid #ccc;
+        }
+        .image-form label {
+            display: block;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        .image-form input[type="text"] {
+            width: 100%;
+            max-width: 500px;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+            margin-bottom: 10px;
+        }
+        .image-form button {
+            padding: 10px 20px;
+            background-color: #00aaff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .image-form button:hover {
+            background-color: #0088cc;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            border: 1px solid #ccc;
+            padding: 10px;
+            text-align: left;
+        }
+        th {
+            background-color: #f0f0f0;
+            font-weight: bold;
+        }
+        tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+        .action-buttons a, .action-buttons form {
+            display: inline-block;
+        }
+        .action-buttons a, .action-buttons button {
+            padding: 5px 10px;
+            text-decoration: none;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .action-buttons a.view {
+            background-color: #00aaff;
+        }
+        .action-buttons a.view:hover {
+            background-color: #0088cc;
+        }
+        .action-buttons button.delete {
+            background-color: #ff4444;
+        }
+        .action-buttons button.delete:hover {
+            background-color: #cc0000;
+        }
+        .error {
+            color: red;
+            text-align: center;
+            margin: 10px 0;
+        }
+        .success {
+            color: green;
+            text-align: center;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="admin-container">
+        <div class="header">
+            <h2>ROYAL B&B Admin Dashboard</h2>
+        </div>
+        <div class="image-form">
+            <?php
+            session_start();
+            include 'config.php'; // Load current image URL
+            $image_message = '';
+
+            // Handle image URL update
+            if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['update_image'])) {
+                if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
+                    $image_message = '<div class="error">CSRF token validation failed</div>';
+                } else {
+                    $new_image_url = filter_var($_POST['header_image_url'], FILTER_SANITIZE_URL);
+                    if (!empty($new_image_url) && filter_var($new_image_url, FILTER_VALIDATE_URL)) {
+                        // Update config.php with new URL
+                        $config_content = "<?php\n\$header_image_url = '$new_image_url';\n?>";
+                        if (file_put_contents('config.php', $config_content) !== false) {
+                            $image_message = '<div class="success">Header image updated successfully!</div>';
+                            $header_image_url = $new_image_url; // Update local variable
+                        } else {
+                            $image_message = '<div class="error">Failed to update image URL. Check file permissions.</div>';
+                        }
+                    } else {
+                        $image_message = '<div class="error">Invalid image URL</div>';
+                    }
+                }
+            }
+            ?>
+            <form method="POST" action="<?php echo htmlspecialchars($_SERVER["PHP_SELF"]); ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+                <label for="header_image_url">Header Image URL</label>
+                <input type="text" id="header_image_url" name="header_image_url" value="<?php echo htmlspecialchars($header_image_url); ?>" placeholder="Enter image URL">
+                <button type="submit" name="update_image">Update Image</button>
+            </form>
+            <?php if ($image_message) echo $image_message; ?>
+        </div>
+        <div class="table-section">
+            <?php
+            // Admin authentication check
+            if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
+                header("Location: login.php");
+                exit;
+            }
+
+            // Database connection
+            $servername = "localhost";
+            $username = "root"; // Replace with your DB username
+            $password = ""; // Replace with your DB password
+            $dbname = "hotel_booking";
+
+            try {
+                $conn = new PDO("mysql:host=$servername;dbname=$dbname", $username, $password);
+                $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+                // Handle delete action
+                $message = '';
+                if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['delete_id'])) {
+                    if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
+                        $message = '<div class="error">CSRF token validation failed</div>';
+                    } else {
+                        $delete_id = $_POST['delete_id'];
+                        $stmt = $conn->prepare("DELETE FROM bookings WHERE id = ?");
+                        $stmt->execute([$delete_id]);
+                        $message = '<div class="success">Booking deleted successfully!</div>';
+                    }
+                }
+
+                // Fetch all bookings
+                $stmt = $conn->prepare("SELECT * FROM registration ORDER BY created_at DESC");
+                $stmt->execute();
+                $bookings = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+                if ($message) {
+                    echo $message;
+                }
+            ?>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>First Name</th>
+                        <th>Last Name</th>
+                        <th>Address 1</th>
+                        <th>Address 2</th>
+                        <th>City</th>
+                        <th>State</th>
+                        <th>Zip Code</th>
+                        <th>Phone</th>
+                        <th>Email</th>
+                        <th>Check-in Date</th>
+                        <th>Check-in Time</th>
+                        <th>Check-out Date</th>
+                        <th>Check-out Time</th>
+                        <th>Room Preference</th>
+                        <th>Adults</th>
+                        <th>Created At</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (count($bookings) > 0): ?>
+                        <?php foreach ($bookings as $booking): ?>
+                            <tr>
+                                <td><?php echo htmlspecialchars($booking['id']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['first_name']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['last_name']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['address1']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['address2'] ?: 'N/A'); ?></td>
+                                <td><?php echo htmlspecialchars($booking['city']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['state']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['zip_code']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['phone']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['email']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['check_in_date']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['check_in_time']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['check_out_date']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['check_out_time']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['room_preference']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['adults']); ?></td>
+                                <td><?php echo htmlspecialchars($booking['created_at']); ?></td>
+                                <td class="action-buttons">
+                                    <a href="view_booking.php?id=<?php echo htmlspecialchars($booking['id']); ?>" class="view">View</a>
+                                    <form method="POST" action="<?php echo htmlspecialchars($_SERVER["PHP_SELF"]); ?>" style="display:inline;">
+                                        <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+                                        <input type="hidden" name="delete_id" value="<?php echo htmlspecialchars($booking['id']); ?>">
+                                        <button type="submit" class="delete" onclick="return confirm('Are you sure you want to delete this booking?');">Delete</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php else: ?>
+                        <tr>
+                            <td colspan="18">No bookings found.</td>
+                        </tr>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+            <?php
+            } catch (PDOException $e) {
+                echo '<div class="error">Database error: ' . htmlspecialchars($e->getMessage()) . '</div>';
+            }
+            $conn = null;
+            ?>
+        </div>
+    </div>
+</body>
+</html>
